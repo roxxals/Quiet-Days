@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Quiet Days">
+<meta name="theme-color" content="#eef3ef">
+<title>Quiet Days — Mood & Gratitude Log</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&family=Nunito+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        colors: {
+          ink: '#2f3e46', 'ink-soft': '#5b6b73', 'ink-faint': '#8a979d',
+          sage: '#7fa48a', 'sage-deep': '#5d8268', mist: '#cfd9d0', sky: '#a9c3d6', sand: '#f5efe6'
+        },
+        fontFamily: {
+          serif: ['Fraunces', 'Georgia', 'serif'],
+          sans: ['Nunito Sans', 'system-ui', 'sans-serif']
+        }
+      }
+    }
+  };
+</script>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/@babel/standalone@7.26.4/babel.min.js" crossorigin></script>
+
+<style>
+  *{-webkit-tap-highlight-color:transparent}
+  html,body{margin:0}
+  body{
+    font-family:'Nunito Sans',system-ui,sans-serif;color:#2f3e46;line-height:1.55;min-height:100vh;
+    background:linear-gradient(165deg,#eef3ef,#e6edf2) fixed;
+    padding-top:env(safe-area-inset-top);
+  }
+  h1,h2,h3{font-family:'Fraunces',Georgia,serif;font-weight:400;margin:0;letter-spacing:.2px}
+  .orb{background:radial-gradient(circle at 35% 30%,#fff,#a9c3d6 55%,#7fa48a);opacity:.85;animation:breathe 8s ease-in-out infinite}
+  @keyframes breathe{0%,100%{transform:scale(.92);opacity:.7}50%{transform:scale(1.08);opacity:.95}}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .view{animation:fade .45s ease}
+  @media (prefers-reduced-motion:reduce){.orb,.view{animation:none}}
+  textarea,input[type=text]{font-size:16px}
+  textarea:focus,input[type=text]:focus{border-color:#7fa48a;box-shadow:0 0 0 4px rgba(127,164,138,.18);outline:none}
+  ::placeholder{color:#9aa7ac}
+</style>
+</head>
+<body>
+<div id="root"><p style="text-align:center;padding:80px 20px;color:#8a979d;font-family:system-ui,sans-serif">Loading…</p></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useMemo, useRef, useCallback } = React;
+
+/* ---------- data ---------- */
+const MOODS = [{v:1,l:'Heavy'},{v:2,l:'Low'},{v:3,l:'Okay'},{v:4,l:'Good'},{v:5,l:'Radiant'}];
+const MCOL = {1:'#8fa7bd',2:'#a9bfc9',3:'#c5d1bf',4:'#a3c4a8',5:'#e4cb93'};
+const FEELINGS = {
+  'Lighter':['calm','happy','energetic','frisky','content','peaceful','grateful','hopeful','joyful','proud','playful','loved','inspired'],
+  'In between':['mood swings','confused','apathetic','low energy','tired','numb','restless','curious','nostalgic','pensive','distracted'],
+  'Heavier':['sad','depressed','anxious','irritated','feeling guilty','very self-critical','obsessive thoughts','overwhelmed','lonely','disappointed','drained','stressed']
+};
+const TAGS = ['people I love','rest','nature','good food','movement','a work win','creativity','learning','kindness','quiet time','music','faith / calm'];
+const PROMPTS = [
+  ['What felt most like me today?','Self-understanding'],
+  ['What small thing went well today, and what made it possible?','Three Good Things (Seligman et al.)'],
+  ['If today had a colour or a weather, what would it be, and why?','Emotional granularity'],
+  ['Who made your day a little easier, and have you told them?','Gratitude and relationships'],
+  ['Describe one good moment with all five senses.','Savoring (Bryant)'],
+  ['What did you need today? Did you get it?','Self-understanding'],
+  ['What are you looking forward to, even something tiny?','Savoring the future'],
+  ['What did you handle better than you would have a year ago?','Reflection'],
+  ['Which feeling visited today that you would like to understand better?','Emotional granularity'],
+  ['What is something ordinary you are quietly thankful for?','Gratitude'],
+  ['What drained you, and what refilled you?','Self-understanding'],
+  ['What would you tell a friend who had the day you had?','Self-compassion']
+];
+const LEARN = [
+  {t:'Three good things',
+   p:'In a well-known study, people who wrote down three things that went well each day, and why, felt happier and less depressed for months afterward. They also kept doing it on their own more than other exercises, which helps.',
+   tr:'use the gratitude section tonight, and fill in the “why” line. The “why” is what turns it from a list into insight.',
+   href:'https://ggia.berkeley.edu/practice/three-good-things', src:'Greater Good Science Center: Three Good Things'},
+  {t:'Name it precisely',
+   p:'Researchers call this emotional granularity. Saying “guilty about my clumsiness” instead of “generally upset” makes it easier to respond in a fitting way. Higher granularity is linked with a wide range of well-being outcomes, and with less reliance on unhelpful coping when distressed.',
+   tr:'after choosing a mood, tap two or three words from the feelings list. If none fit, write your own in the reflection box.',
+   href:'https://pmc.ncbi.nlm.nih.gov/articles/PMC9714615/', src:'Frontiers in Psychology editorial on emotional granularity'},
+  {t:'Savoring',
+   p:'Fred Bryant’s work on savoring suggests that happiness grows when you deliberately attend to a good moment, rather than letting it pass. In a 30-day diary study, people felt happier at moments when they savored more: sharing the good thing, feeling grateful, or staying close to the moment.',
+   tr:'when you write your highlight, add one sensory detail: what you saw, heard or tasted. Better still, tell someone about it.',
+   href:'https://greatergood.berkeley.edu/article/item/10_steps_to_savoring_the_good_things_in_life', src:'Greater Good: 10 steps to savoring'},
+  {t:'Writing beats just thinking',
+   p:'Guidance from the U.S. Department of Veterans Affairs notes that writing gratitude down seems to work better than only thinking about it. Reported benefits of a written practice include better sleep, more energy and greater happiness.',
+   tr:'keep entries short and concrete. One honest sentence is enough.',
+   href:'https://www.va.gov/WHOLEHEALTHLIBRARY/tools/creating-gratitude-practice.asp', src:'VA Whole Health: Creating a gratitude practice'},
+  {t:'Don’t turn it into a chore',
+   p:'The best frequency for gratitude journaling is still debated, and some evidence favors weekly over daily. If a daily check-in starts to feel like homework, skipping days is fine. Variety also keeps it fresh, which is why the prompts rotate.',
+   tr:'if you miss a day, just begin again. The streak is a gentle nudge, never a score.',
+   href:'https://en.wikipedia.org/wiki/Gratitude_journal', src:'Overview: Gratitude journal'}
+];
+const DAYNAMES = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const FULLMONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+/* ---------- helpers ---------- */
+const pad = n => (n < 10 ? '0' + n : '' + n);
+const keyOf = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const todayKey = () => keyOf(new Date());
+const parse = k => { const p = k.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); };
+const addDays = (k, n) => { const d = parse(k); d.setDate(d.getDate() + n); return keyOf(d); };
+const dayOfYear = k => { const d = parse(k); return Math.floor((d - new Date(d.getFullYear(), 0, 0)) / 86400000); };
+const blank = k => ({date:k, mood:0, feelings:[], highlight:'', happy:'', tags:[], grateful:['','',''], why:'', reflection:'', updatedAt:0});
+const hasContent = e => !!e && !!(e.mood || e.highlight || e.happy || e.why || e.reflection ||
+  (e.grateful || []).some(Boolean) || (e.feelings || []).length || (e.tags || []).length);
+
+const LS_KEY = 'quiet-days-v1-guest';
+function loadEntries() {
+  try { const r = localStorage.getItem(LS_KEY); return r ? JSON.parse(r) : {}; } catch (e) { return {}; }
+}
+
+/* ---------- small UI pieces ---------- */
+const Card = ({children, className = ''}) => (
+  <div className={'rounded-[22px] border border-ink/10 bg-white/70 backdrop-blur-md px-5 pt-5 pb-[22px] my-3.5 shadow-[0_8px_30px_rgba(60,80,90,0.06)] ' + className}>{children}</div>
+);
+const H2 = ({children}) => <h2 className="text-xl mb-1">{children}</h2>;
+const Hint = ({children, className = ''}) => <p className={'text-sm text-ink-soft mt-0 mb-3.5 ' + className}>{children}</p>;
+const Label = ({children, className = ''}) => (
+  <div className={'text-xs uppercase tracking-[0.08em] text-ink-faint mt-3 mb-1.5 ' + className}>{children}</div>
+);
+const inputCls = 'w-full rounded-[14px] border border-ink/10 bg-white/75 px-3.5 py-3 text-ink transition';
+const Chip = ({on, onClick, tone = 'sage', children}) => (
+  <button type="button" onClick={onClick}
+    className={'rounded-full border px-[13px] py-1.5 text-sm transition ' +
+      (on ? (tone === 'sky' ? 'bg-sky border-sky text-[#25404f]' : 'bg-sage border-sage text-white')
+          : 'border-ink/10 bg-white/60 text-ink-soft hover:bg-white')}>
+    {children}
+  </button>
+);
+
+/* ---------- Today ---------- */
+function TodayView({date, setDate, entries, update, saved}) {
+  const e = entries[date] || blank(date);
+  const t = todayKey();
+  const [shift, setShift] = useState(0);
+  useEffect(() => { setShift(0); }, [date]);
+  const set = patch => update(date, patch);
+  const toggle = (field, val) => {
+    const arr = e[field] || [];
+    set({[field]: arr.includes(val) ? arr.filter(x => x !== val) : [...arr, val]});
+  };
+  const d = parse(date);
+  const label = date === t ? 'Today' : date === addDays(t, -1) ? 'Yesterday' : DAYNAMES[d.getDay()];
+  const order = e.mood >= 4 ? ['Lighter','In between','Heavier'] : e.mood && e.mood <= 2 ? ['Heavier','In between','Lighter'] : ['In between','Lighter','Heavier'];
+  const prompt = PROMPTS[(dayOfYear(date) + shift) % PROMPTS.length];
+
+  const reminder = useMemo(() => {
+    const pool = [];
+    Object.keys(entries).forEach(k => {
+      if (k === date) return;
+      (entries[k].grateful || []).forEach(g => { if (g && g.trim()) pool.push({g, k}); });
+    });
+    if (!pool.length) return null;
+    return pool[(dayOfYear(date) * 7 + pool.length) % pool.length];
+  }, [entries, date]);
+
+  return (
+    <div className="view">
+      <div className="flex items-center justify-center gap-3.5 mt-[18px] mb-1.5">
+        <button aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}
+          className="px-3 py-1.5 text-[22px] text-ink-soft rounded-xl">‹</button>
+        <div className="font-serif text-[19px] min-w-[200px] text-center">{label}, {d.getDate()} {MONTHS[d.getMonth()]}</div>
+        <button aria-label="Next day" disabled={date >= t} onClick={() => date < t && setDate(addDays(date, 1))}
+          className="px-3 py-1.5 text-[22px] text-ink-soft rounded-xl disabled:opacity-25">›</button>
+      </div>
+
+      <Card>
+        <H2>How are you feeling?</H2>
+        <Hint>Pick the one that fits most. There’s no right answer.</Hint>
+        <div className="flex justify-between gap-1.5">
+          {MOODS.map(m => {
+            const on = e.mood === m.v;
+            return (
+              <button key={m.v} type="button" onClick={() => set({mood: on ? 0 : m.v})}
+                className={'flex-1 flex flex-col items-center gap-[7px] rounded-[18px] border-2 px-0.5 pt-2.5 pb-2 text-[12.5px] transition ' +
+                  (on ? 'border-ink/20 bg-white/70 text-ink' : 'border-transparent text-ink-soft')}>
+                <i className={'block w-10 h-10 rounded-full transition ' + (on ? 'scale-110 opacity-100 shadow-[0_4px_16px_rgba(60,80,90,0.15)]' : 'opacity-80')}
+                   style={{background: MCOL[m.v]}} />
+                <span>{m.l}</span>
+              </button>
+            );
+          })}
+        </div>
+        {e.mood > 0 && (
+          <div>
+            <Label>Can you name it more precisely?</Label>
+            <div className="flex flex-wrap gap-2">
+              {order.flatMap(g => FEELINGS[g]).map(f => (
+                <Chip key={f} on={(e.feelings || []).includes(f)} onClick={() => toggle('feelings', f)}>{f}</Chip>
+              ))}
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <H2>Highlight of the day</H2>
+        <Hint>The one moment you’d keep, even if it was small.</Hint>
+        <textarea className={inputCls + ' min-h-[76px] resize-y'} value={e.highlight}
+          onChange={ev => set({highlight: ev.target.value})} placeholder="A warm cup of tea before the day started…" />
+      </Card>
+
+      <Card>
+        <H2>What made you happy</H2>
+        <Hint>Write it, then tag what it was about. Over time you’ll see your own pattern.</Hint>
+        <textarea className={inputCls + ' min-h-[76px] resize-y'} value={e.happy}
+          onChange={ev => set({happy: ev.target.value})} placeholder="What lifted your mood today?" />
+        <div className="flex flex-wrap gap-2 mt-3">
+          {TAGS.map(tag => <Chip key={tag} tone="sky" on={(e.tags || []).includes(tag)} onClick={() => toggle('tags', tag)}>{tag}</Chip>)}
+        </div>
+      </Card>
+
+      <Card>
+        <H2>What I’m grateful for</H2>
+        <Hint>Up to three. Specific beats general: a person, a moment, a small mercy.</Hint>
+        {[0, 1, 2].map(i => (
+          <div key={i} className="flex items-center gap-2.5 mb-2.5">
+            <span className="font-serif text-sage-deep w-[18px] text-center">{i + 1}</span>
+            <input type="text" className={inputCls} placeholder="I’m grateful for…" value={e.grateful[i] || ''}
+              onChange={ev => set({grateful: [0, 1, 2].map(j => j === i ? ev.target.value : (e.grateful[j] || ''))})} />
+          </div>
+        ))}
+        <div className="mt-3.5">
+          <Hint className="!mb-2">Optional: why did one of these go well, or what made it possible?</Hint>
+          <textarea className={inputCls + ' min-h-[76px] resize-y'} value={e.why}
+            onChange={ev => set({why: ev.target.value})} placeholder="It happened because…" />
+        </div>
+      </Card>
+
+      <Card className="bg-gradient-to-br from-sand to-[#eef4ee]">
+        <Label className="!mt-0">Reflection for today</Label>
+        <div className="font-serif text-[19px] leading-[1.45] mt-0.5 mb-3">{prompt[0]}</div>
+        <textarea className={inputCls + ' min-h-[76px] resize-y'} value={e.reflection}
+          onChange={ev => set({reflection: ev.target.value})} placeholder="Take your time, or leave it for another day." />
+        <div className="text-[12.5px] text-ink-faint mt-2.5">Inspired by: {prompt[1]}</div>
+        <button type="button" onClick={() => setShift(s => s + 1)}
+          className="mt-3 rounded-[14px] border border-ink/10 bg-white/70 px-4 py-2 text-sm text-ink-soft">Another prompt</button>
+      </Card>
+
+      <div className="text-center text-[13px] text-ink-faint h-5 transition-opacity duration-500" style={{opacity: saved ? 1 : 0}}>Saved ✓</div>
+
+      {reminder && (
+        <Card>
+          <Label className="!mt-0">A little reminder from you</Label>
+          <div className="font-serif text-[17px] leading-normal">
+            “{reminder.g}”
+            <small className="block font-sans text-[12.5px] text-ink-faint mt-2">
+              You wrote this on {parse(reminder.k).getDate()} {MONTHS[parse(reminder.k).getMonth()]}
+            </small>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Journey ---------- */
+function Calendar({entries, openDay}) {
+  const [month, setMonth] = useState(todayKey().slice(0, 7));
+  const t = todayKey();
+  const [y, m0] = month.split('-').map(Number);
+  const m = m0 - 1;
+  const offset = (new Date(y, m, 1).getDay() + 6) % 7;
+  const n = new Date(y, m + 1, 0).getDate();
+  const shift = k => { const d = new Date(y, m + k, 1); setMonth(d.getFullYear() + '-' + pad(d.getMonth() + 1)); };
+  const cells = [];
+  for (let i = 0; i < offset; i++) cells.push(<div key={'b' + i} />);
+  for (let d = 1; d <= n; d++) {
+    const k = y + '-' + pad(m + 1) + '-' + pad(d);
+    const e = entries[k];
+    const future = k > t;
+    const mood = !future && e && e.mood;
+    const note = !future && !mood && hasContent(e);
+    cells.push(
+      <button key={k} type="button" disabled={future} onClick={() => openDay(k)}
+        aria-label={d + ' ' + FULLMONTHS[m] + (mood ? ', ' + MOODS[mood - 1].l : '')}
+        className={'aspect-square flex items-center justify-center ' + (future ? 'opacity-[0.35]' : '')}>
+        <span style={mood ? {background: MCOL[mood]} : undefined}
+          className={'flex w-full max-w-[42px] aspect-square items-center justify-center rounded-full text-sm transition-transform ' +
+            (future ? '' : 'hover:scale-110 ') +
+            (mood ? 'font-semibold text-ink ' : note ? 'font-semibold text-ink bg-ink/[0.07] ' : 'text-ink-soft ') +
+            (k === t ? 'ring-2 ring-sage-deep' : '')}>{d}</span>
+      </button>
+    );
+  }
+  return (
+    <Card>
+      <div className="flex items-center justify-between mb-2.5">
+        <button aria-label="Previous month" onClick={() => shift(-1)} className="px-3 py-1 text-[22px] text-ink-soft rounded-xl">‹</button>
+        <h2 className="text-xl">{FULLMONTHS[m]} {y}</h2>
+        <button aria-label="Next month" disabled={month >= t.slice(0, 7)} onClick={() => shift(1)}
+          className="px-3 py-1 text-[22px] text-ink-soft rounded-xl disabled:opacity-25">›</button>
+      </div>
+      <div className="grid grid-cols-7 gap-1.5">
+        {['Mo','Tu','We','Th','Fr','Sa','Su'].map(d => <div key={d} className="text-center text-xs text-ink-faint pb-1">{d}</div>)}
+        {cells}
+      </div>
+      <div className="flex flex-wrap justify-center gap-x-3.5 gap-y-1.5 mt-3.5 text-[12.5px] text-ink-soft">
+        {MOODS.map(x => (
+          <span key={x.v}><i className="inline-block w-[11px] h-[11px] rounded-full mr-[5px] align-[-1px]" style={{background: MCOL[x.v]}} />{x.l}</span>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function Chart({entries}) {
+  const t = todayKey();
+  const days = Array.from({length: 14}, (_, i) => addDays(t, -(13 - i)));
+  const W = 600, H = 170, pl = 22, pr = 14, pt = 14, pb = 26;
+  const pts = [];
+  const labels = [];
+  days.forEach((k, i) => {
+    const x = pl + (W - pl - pr) * i / 13;
+    const e = entries[k];
+    if (i % 3 === 0 || i === 13) { const d = parse(k); labels.push({x, s: d.getDate() + ' ' + MONTHS[d.getMonth()]}); }
+    if (e && e.mood) pts.push({x, y: pt + (H - pt - pb) * (5 - e.mood) / 4, m: e.mood});
+  });
+  if (!pts.length) return <div className="text-center text-[15px] text-ink-faint py-3.5">Your rhythm will appear here after your first check-in.</div>;
+  const tx = {fontSize: 11, fill: '#8a979d', fontFamily: 'Nunito Sans'};
+  return (
+    <svg viewBox={'0 0 ' + W + ' ' + H} width="100%" role="img" aria-label="Mood over the last 14 days">
+      {[1, 2, 3, 4, 5].map(m => {
+        const y = pt + (H - pt - pb) * (5 - m) / 4;
+        return <line key={m} x1={pl} x2={W - pr} y1={y} y2={y} stroke="rgba(47,62,70,.07)" />;
+      })}
+      {labels.map((l, i) => <text key={i} x={l.x} y={H - 6} textAnchor="middle" style={tx}>{l.s}</text>)}
+      {pts.length > 1 && (
+        <path d={'M' + pts.map(p => p.x.toFixed(1) + ' ' + p.y.toFixed(1)).join(' L')} fill="none" stroke="#9db8a4"
+          strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" opacity=".75" />
+      )}
+      {pts.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r="7" fill={MCOL[p.m]} stroke="#fff" strokeWidth="2" />)}
+      <text x="2" y={pt + 4} style={tx}>high</text>
+      <text x="2" y={H - pb} style={tx}>low</text>
+    </svg>
+  );
+}
+
+function Bars({counts, empty}) {
+  const arr = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (!arr.length) return <div className="text-center text-[15px] text-ink-faint py-3.5">{empty}</div>;
+  const mx = arr[0][1];
+  return (
+    <div>
+      {arr.map(([name, c]) => (
+        <div key={name} className="flex items-center gap-2.5 my-[7px] text-sm">
+          <div className="w-[110px] text-ink-soft">{name}</div>
+          <div className="flex-1 h-[9px] bg-ink/[0.07] rounded-full overflow-hidden">
+            <div className="h-full rounded-full bg-gradient-to-r from-sage to-sky" style={{width: (c / mx * 100) + '%'}} />
+          </div>
+          <div className="w-6 text-right text-[13px] text-ink-faint">{c}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function EntryRow({e, openDay}) {
+  const [open, setOpen] = useState(false);
+  const d = parse(e.date);
+  const g = (e.grateful || []).filter(Boolean);
+  const Line = ({k, v}) => v ? <p className="my-[5px]"><b className="font-semibold text-ink">{k}:</b> {v}</p> : null;
+  return (
+    <div className="border-t border-ink/10 first:border-t-0 py-3.5 cursor-pointer" onClick={() => setOpen(o => !o)}>
+      <div className="flex items-center gap-2.5">
+        <span className="w-3.5 h-3.5 rounded-full" style={{background: e.mood ? MCOL[e.mood] : '#dde3df'}} />
+        <span className="font-serif text-base">{DAYNAMES[d.getDay()]}, {d.getDate()} {MONTHS[d.getMonth()]}</span>
+        <span className="text-[13px] text-ink-faint">{e.mood ? MOODS[e.mood - 1].l : ''}</span>
+      </div>
+      {e.highlight && <div className="mt-1.5 ml-6 text-[15px] text-ink-soft">{e.highlight}</div>}
+      {open && (
+        <div className="mt-2 ml-6 text-sm text-ink-soft">
+          <Line k="Feeling" v={(e.feelings || []).join(', ')} />
+          <Line k="Happy" v={e.happy} />
+          <Line k="About" v={(e.tags || []).join(', ')} />
+          <Line k="Grateful" v={g.join(' · ')} />
+          <Line k="Because" v={e.why} />
+          <Line k="Reflection" v={e.reflection} />
+          <p className="my-[5px]">
+            <button type="button" onClick={ev => { ev.stopPropagation(); openDay(e.date); }}
+              className="rounded-[14px] border border-ink/10 bg-white/70 px-4 py-2 text-sm text-ink-soft">Open</button>
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BackupCard({entries, importEntries}) {
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState('');
+  const taRef = useRef(null);
+  const exportText = () => JSON.stringify({app: 'quiet-days', version: 1, entries}, null, 1);
+  const copy = async () => {
+    const out = exportText();
+    setText(out);
+    try {
+      await navigator.clipboard.writeText(out);
+      setMsg('Copied. Paste it somewhere safe, like Notes or an email to yourself.');
+    } catch (e) {
+      setMsg('Your entries are in the box. Select all and copy them manually.');
+      setTimeout(() => { if (taRef.current) { taRef.current.focus(); taRef.current.select(); } }, 50);
+    }
+  };
+  const restore = () => {
+    try {
+      const data = JSON.parse(text);
+      const n = importEntries(data && data.entries ? data.entries : data);
+      setMsg(n ? 'Restored ' + n + (n === 1 ? ' day.' : ' days.') : 'Nothing new to restore. Your entries are already up to date.');
+    } catch (e) {
+      setMsg('That doesn’t look like a backup. Paste the full text you copied earlier.');
+    }
+  };
+  const btn = 'rounded-[14px] border border-ink/10 bg-white/70 px-4 py-2 text-sm text-ink-soft';
+  return (
+    <Card>
+      <H2>Backup & restore</H2>
+      <Hint>Your entries live only in this browser. Copy a backup now and then, or to move to another device. Restoring never deletes anything; it only adds or updates days.</Hint>
+      <textarea ref={taRef} className={inputCls + ' min-h-[96px] resize-y text-[13px] font-mono'} value={text}
+        onChange={ev => setText(ev.target.value)} placeholder="Backup text appears here, or paste a backup to restore." />
+      <div className="flex flex-wrap gap-2.5 mt-3">
+        <button type="button" className={btn} onClick={copy}>Copy my entries</button>
+        <button type="button" className={btn} onClick={restore} disabled={!text.trim()}>Restore from text</button>
+      </div>
+      {msg && <p className="text-sm text-ink-soft mt-3 mb-0">{msg}</p>}
+    </Card>
+  );
+}
+
+function JourneyView({entries, openDay, importEntries}) {
+  const t = todayKey();
+  const keys = useMemo(() => Object.keys(entries).filter(k => hasContent(entries[k])).sort(), [entries]);
+  let streak = 0, k = t;
+  if (!hasContent(entries[k])) k = addDays(k, -1);
+  while (hasContent(entries[k])) { streak++; k = addDays(k, -1); }
+  const vals = [];
+  for (let j = 0; j < 7; j++) { const e = entries[addDays(t, -j)]; if (e && e.mood) vals.push(e.mood); }
+  const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  const tc = {}, fc = {};
+  keys.forEach(key => {
+    (entries[key].tags || []).forEach(x => { tc[x] = (tc[x] || 0) + 1; });
+    (entries[key].feelings || []).forEach(x => { fc[x] = (fc[x] || 0) + 1; });
+  });
+  const Stat = ({v, l}) => (
+    <div className="text-center py-3.5 px-1.5 rounded-2xl bg-white/60 border border-ink/10">
+      <b className="block font-serif font-normal text-[26px]">{v}</b>
+      <span className="text-xs text-ink-soft">{l}</span>
+    </div>
+  );
+  return (
+    <div className="view">
+      <Calendar entries={entries} openDay={openDay} />
+      <Card>
+        <H2>Your rhythm</H2>
+        <Hint>Last 14 days</Hint>
+        <Chart entries={entries} />
+        <div className="grid grid-cols-3 gap-2.5 mt-3.5">
+          <Stat v={streak} l="day streak" />
+          <Stat v={avg == null ? '–' : MOODS[Math.round(avg) - 1].l} l="7-day average" />
+          <Stat v={keys.length} l="check-ins" />
+        </div>
+      </Card>
+      <Card>
+        <H2>What lifts you</H2>
+        <Hint>The themes you tag most often when you’re happy.</Hint>
+        <Bars counts={tc} empty="Tag what made you happy and your patterns will show up here." />
+      </Card>
+      <Card>
+        <H2>Feelings you’ve named</H2>
+        <Bars counts={fc} empty="Name your feelings on the Today tab to see them here." />
+      </Card>
+      <Card>
+        <H2>Past days</H2>
+        <Hint>Tap a day to read it. Use “Open” to edit.</Hint>
+        {keys.length
+          ? keys.slice().reverse().map(key => <EntryRow key={key} e={entries[key]} openDay={openDay} />)
+          : <div className="text-center text-[15px] text-ink-faint py-3.5">No entries yet. Your first check-in takes about two minutes.</div>}
+      </Card>
+      <BackupCard entries={entries} importEntries={importEntries} />
+    </div>
+  );
+}
+
+/* ---------- Learn ---------- */
+function LearnView() {
+  return (
+    <div className="view">
+      <Card>
+        <H2>Understanding yourself, gently</H2>
+        <Hint className="!mb-0">Ideas from psychology research that shaped this journal. Each comes with a small thing to try.</Hint>
+      </Card>
+      {LEARN.map(c => (
+        <Card key={c.t}>
+          <h3 className="text-lg mb-1.5">{c.t}</h3>
+          <p className="my-1.5 text-[15px] text-ink-soft">{c.p}</p>
+          <div className="mt-2.5 px-3.5 py-[11px] rounded-[14px] bg-sage/15 text-[14.5px] text-ink">
+            <b className="font-semibold text-sage-deep">Try:</b> {c.tr}
+          </div>
+          <p className="my-1.5 mt-2.5"><a href={c.href} target="_blank" rel="noopener noreferrer"
+            className="text-[13.5px] text-sage-deep underline underline-offset-[3px]">{c.src}</a></p>
+        </Card>
+      ))}
+      <p className="text-[12.5px] text-ink-faint text-center mt-[22px] mx-2.5">
+        This journal is for self-reflection, not a substitute for professional care. If low days start to feel heavy or constant,
+        talking to a counselor or doctor can really help.
+      </p>
+    </div>
+  );
+}
+
+/* ---------- App ---------- */
+function App() {
+  const [entries, setEntries] = useState(loadEntries);
+  const [view, setView] = useState('today');
+  const [date, setDate] = useState(todayKey());
+  const [saved, setSaved] = useState(false);
+  const ref = useRef(entries); ref.current = entries;
+  const dirty = useRef(false);
+
+  const flush = useCallback(() => {
+    if (!dirty.current) return;
+    try { localStorage.setItem(LS_KEY, JSON.stringify(ref.current)); } catch (e) {}
+    dirty.current = false;
+  }, []);
+
+  const update = useCallback((d, patch) => {
+    dirty.current = true;
+    setEntries(prev => ({...prev, [d]: {...(prev[d] || blank(d)), ...patch, updatedAt: Date.now()}}));
+  }, []);
+
+  const importEntries = useCallback(data => {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('bad');
+    const str = v => (typeof v === 'string' ? v : '');
+    const strs = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
+    const next = {...ref.current};
+    let n = 0;
+    Object.keys(data).forEach(k => {
+      const e = data[k];
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !e || typeof e !== 'object') return;
+      const cur = next[k];
+      const stamp = Number(e.updatedAt) || 0;
+      if (cur && (cur.updatedAt || 0) >= stamp) return;
+      const g = strs(e.grateful);
+      next[k] = {date: k, mood: [1, 2, 3, 4, 5].includes(e.mood) ? e.mood : 0, feelings: strs(e.feelings),
+        highlight: str(e.highlight), happy: str(e.happy), tags: strs(e.tags),
+        grateful: [g[0] || '', g[1] || '', g[2] || ''], why: str(e.why), reflection: str(e.reflection), updatedAt: stamp};
+      n++;
+    });
+    if (!Object.keys(data).length) throw new Error('empty');
+    if (n) { dirty.current = true; setEntries(next); }
+    return n;
+  }, []);
+
+  useEffect(() => {
+    if (!dirty.current) return;
+    const t = setTimeout(() => { flush(); setSaved(true); }, 700);
+    return () => clearTimeout(t);
+  }, [entries, flush]);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 1800);
+    return () => clearTimeout(t);
+  }, [saved]);
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVis);
+    return () => { window.removeEventListener('pagehide', flush); document.removeEventListener('visibilitychange', onVis); };
+  }, [flush]);
+
+  const go = v => { setView(v); window.scrollTo({top: 0, behavior: 'smooth'}); };
+  const openDay = k => { setDate(k); go('today'); };
+
+  const h = new Date().getHours();
+  const greet = view !== 'today' ? 'A gentle place to check in with yourself.'
+    : date !== todayKey() ? 'Looking back, gently.'
+    : h < 11 ? 'Good morning. Take a slow breath.' : h < 17 ? 'Good afternoon. A moment for you.' : 'Good evening. Let the day settle.';
+
+  return (
+    <div>
+      <div className="max-w-[640px] mx-auto px-[18px] pt-7 pb-[104px]">
+        <header className="text-center pt-2.5 pb-1.5">
+          <div className="orb w-16 h-16 mx-auto mb-3.5 rounded-full" aria-hidden="true" />
+          <h1 className="text-[30px]">Quiet Days</h1>
+          <div className="text-[15px] text-ink-soft mt-1">{greet}</div>
+        </header>
+        {view === 'today' && <TodayView date={date} setDate={setDate} entries={entries} update={update} saved={saved} />}
+        {view === 'journey' && <JourneyView entries={entries} openDay={openDay} importEntries={importEntries} />}
+        {view === 'learn' && <LearnView />}
+      </div>
+      <nav className="fixed inset-x-0 bottom-0 flex justify-center px-3.5 pt-2.5 border-t border-ink/10 bg-[#eef3ef]/85 backdrop-blur-md"
+           style={{paddingBottom: 'calc(10px + env(safe-area-inset-bottom))'}}>
+        <div className="flex gap-1.5 w-full max-w-[420px]">
+          {[['today','Today'],['journey','Journey'],['learn','Learn']].map(([v, l]) => (
+            <button key={v} onClick={() => go(v)}
+              className={'flex-1 rounded-[14px] px-1 py-[9px] text-[13.5px] ' + (view === v ? 'bg-sage/20 text-sage-deep font-semibold' : 'text-ink-faint')}>{l}</button>
+          ))}
+        </div>
+      </nav>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
